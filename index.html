@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>吳育賢SDGs 不塑永續-淨灘</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: "Helvetica Neue", Helvetica, Arial, "PingFang TC", "黑體-繁", "Heiti TC", "微軟正黑體", sans-serif;
+        }
+
+        /* 遊戲背景：上半部天空與海洋，下半部沙灘 */
+        #game-board {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, #6cb2eb 0%, #6cb2eb 35%, #2b6cb0 35%, #2b6cb0 45%, #e2e8f0 45%, #eed9b6 50%, #d4b886 100%);
+            position: relative;
+        }
+
+        /* 頂部資訊區 (絕對定位，不影響下方遊戲區) */
+        #header-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px 30px;
+            box-sizing: border-box;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            z-index: 10;
+            pointer-events: none; /* 讓點擊穿透到背景 */
+        }
+
+        /* 標題：大粗體字、左上角 */
+        h1 {
+            font-size: 42px;
+            font-weight: 900;
+            color: #ffffff;
+            text-shadow: 2px 2px 5px rgba(0,0,0,0.6);
+            margin: 0;
+            pointer-events: auto;
+        }
+
+        /* 分數面板：右上角 */
+        #score-board {
+            text-align: right;
+            color: #ffffff;
+            font-size: 28px;
+            font-weight: bold;
+            text-shadow: 2px 2px 5px rgba(0,0,0,0.6);
+            pointer-events: auto;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px 20px;
+            border-radius: 12px;
+        }
+
+        /* 垃圾物件 */
+        .trash-item {
+            position: absolute;
+            cursor: pointer;
+            user-select: none;
+            transition: transform 0.1s ease;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            filter: drop-shadow(2px 2px 3px rgba(0,0,0,0.4));
+        }
+
+        .trash-item:active {
+            filter: brightness(1.2);
+        }
+
+        /* 結算畫面 */
+        #game-over-screen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            z-index: 999;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+        }
+
+        #game-over-message {
+            font-size: 64px;
+            font-weight: bold;
+            margin-bottom: 20px;
+            color: #ffd700;
+        }
+
+        #final-score {
+            font-size: 32px;
+            margin-bottom: 40px;
+        }
+
+        #restart-btn {
+            padding: 15px 40px;
+            font-size: 24px;
+            font-weight: bold;
+            color: white;
+            background-color: #48bb78;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        #restart-btn:hover {
+            background-color: #38a169;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-board">
+        <!-- 頁首區塊 -->
+        <div id="header-container">
+            <h1>吳育賢SDGs 不塑永續-淨灘</h1>
+            <div id="score-board">
+                <div>積分: <span id="score">0</span></div>
+                <div style="font-size: 20px; margin-top: 5px;">已清理: <span id="cleared-count">0</span> / 50</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 結算畫面 -->
+    <div id="game-over-screen">
+        <div id="game-over-message">任務成功</div>
+        <div id="final-score">總獲得積分: <span id="end-score-display">0</span></div>
+        <button id="restart-btn" onclick="location.reload()">再玩一次</button>
+    </div>
+
+    <script>
+        // 遊戲設定參數
+        const TOTAL_TRASH = 50;
+        let currentScore = 0;
+        let clearedCount = 0;
+
+        const gameBoard = document.getElementById('game-board');
+        const scoreDisplay = document.getElementById('score');
+        const clearedCountDisplay = document.getElementById('cleared-count');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const gameOverMessage = document.getElementById('game-over-message');
+        const endScoreDisplay = document.getElementById('end-score-display');
+
+        // 定義各式垃圾種類 (依體積大小設定字體尺寸與不同積分)
+        const trashData = [
+            { name: '保麗龍', icon: '🧊', size: 60, points: 50 },
+            { name: '紙類餐盒', icon: '🥡', size: 45, points: 30 },
+            { name: '塑膠袋', icon: '🛍️', size: 40, points: 25 },
+            { name: '其他的漂流垃圾', icon: '🪵', size: 55, points: 40 },
+            { name: '保特瓶', icon: '🍾', size: 30, points: 15 },
+            { name: '飲料杯', icon: '🥤', size: 30, points: 15 }
+        ];
+
+        // 產生單個垃圾
+        function spawnTrash() {
+            const trash = document.createElement('div');
+            trash.classList.add('trash-item');
+
+            // 隨機選擇一種垃圾
+            const randomType = trashData[Math.floor(Math.random() * trashData.length)];
+            trash.innerText = randomType.icon;
+            trash.style.fontSize = randomType.size + 'px';
+
+            // 設定位置：限定在網頁下半部 (50% ~ 90%)
+            const topPos = Math.floor(Math.random() * 40) + 50; 
+            const leftPos = Math.floor(Math.random() * 90) + 2;
+            
+            // 隨機旋轉角度 (0 ~ 360)
+            const rotation = Math.floor(Math.random() * 360);
+
+            trash.style.top = topPos + '%';
+            trash.style.left = leftPos + '%';
+            trash.style.transform = `rotate(${rotation}deg)`;
+
+            // 點擊事件
+            trash.addEventListener('click', function() {
+                collectTrash(this, randomType.points);
+            });
+
+            gameBoard.appendChild(trash);
+        }
+
+        // 處理撿起垃圾邏輯
+        function collectTrash(element, points) {
+            // 增加分數與計數
+            currentScore += points;
+            clearedCount++;
+
+            // 更新右上角畫面
+            scoreDisplay.innerText = currentScore;
+            clearedCountDisplay.innerText = clearedCount;
+
+            // 移除該物件
+            element.remove();
+
+            // 判斷是否過關
+            if (clearedCount >= TOTAL_TRASH) {
+                endGame();
+            }
+        }
+
+        // 遊戲結束邏輯
+        function endGame() {
+            endScoreDisplay.innerText = currentScore;
+            
+            // 隨機決定顯示「任務成功」或「前往下一關」
+            const isMissionComplete = Math.random() > 0.5;
+            gameOverMessage.innerText = isMissionComplete ? '任務成功' : '前往下一關';
+
+            // 顯示過關畫面
+            gameOverScreen.style.display = 'flex';
+        }
+
+        // 初始遊戲，生成 50 個垃圾
+        function initGame() {
+            for (let i = 0; i < TOTAL_TRASH; i++) {
+                spawnTrash();
+            }
+        }
+
+        // 啟動遊戲
+        window.onload = initGame;
+    </script>
+</body>
+</html>
